@@ -336,6 +336,19 @@ func testSourceBinaryConflictDetectedCaseInsensitively() {
     #expect(issues.map(\.severity) == [.error])
 }
 
+@Test
+func testBinaryWrapperDoesNotCountAsSource() {
+    let artifact = binary(identity: "Analytics", checksum: "abc")
+    let wrapper = package(identity: "analytics", version: "1.0.0", dependencies: [artifact])
+    let source = package(identity: "ANALYTICS", version: "1.0.0")
+
+    #expect(validate(source: wrapper, target: wrapper).isEmpty)
+    #expect(validate(source: wrapper, target: artifact).isEmpty)
+    #expect(validate(source: artifact, target: wrapper).isEmpty)
+    #expect(validate(source: source, target: wrapper).map(\.severity) == [.error])
+    #expect(validate(source: [wrapper, source], target: [artifact]).map(\.severity) == [.error])
+}
+
 // MARK: - Helpers
 
 private func validate(source: DependencyGraph, target: DependencyGraph) -> [DependencyValidationIssue] {

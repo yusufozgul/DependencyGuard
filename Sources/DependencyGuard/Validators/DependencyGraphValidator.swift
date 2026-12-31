@@ -109,28 +109,33 @@ struct DependencyGraphValidator {
         sourceLabel: String,
         targetLabel: String
     ) -> [DependencyValidationIssue] {
-        let sourceByName = Dictionary(
-            source.values.map { ($0.name.lowercased(), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let targetByName = Dictionary(
-            target.values.map { ($0.name.lowercased(), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        
+        func groupedCandidates(_ graph: [String: DependencyGraph]) -> [String: [DependencyGraph]] {
+            // A package distributing a same-named binary isn't a second source implementation.
+            let candidates = graph.values.filter { package in
+                package.type.isBinary || !package.dependencies.contains {
+                    $0.type.isBinary && $0.name.lowercased() == package.name.lowercased()
+                }
+            }
+            return Dictionary(grouping: candidates.sorted { $0.identity < $1.identity }) { $0.name.lowercased() }
+        }
+
+        let sourceByName = groupedCandidates(source)
+        let targetByName = groupedCandidates(target)
+
         return sourceByName.keys.sorted().flatMap { name -> [DependencyValidationIssue] in
-            guard let sourceDep = sourceByName[name],
-                  let targetDep = targetByName[name]
-            else { return [] }
-            
-            if sourceDep.identity == targetDep.identity { return [] }
-            
-            guard sourceDep.type.isBinary != targetDep.type.isBinary else { return [] }
-            
-            return [
-                .error(identity: sourceDep.name,
-                       message: "Dependency linked as both source and binary (\(sourceLabel): \(sourceDep.type.label), \(targetLabel): \(targetDep.type.label))")
-            ]
+            guard let sources = sourceByName[name], let targets = targetByName[name] else { return [] }
+
+            for sourceDep in sources {
+                guard let targetDep = targets.first(where: {
+                    $0.identity != sourceDep.identity && $0.type.isBinary != sourceDep.type.isBinary
+                }) else { continue }
+
+                return [
+                    .error(identity: sourceDep.name,
+                           message: "Dependency linked as both source and binary (\(sourceLabel): \(sourceDep.type.label), \(targetLabel): \(targetDep.type.label))")
+                ]
+            }
+            return []
         }
     }
     
